@@ -1,0 +1,6 @@
+{
+  "name": "ProofClean",
+  "description": "Clean experiment CSV data using a whitelisted operation plan and verify every claimed change with before-and-after proof.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
