@@ -1,10 +1,11 @@
 /**
  * File: src/components/PlanList.tsx
- * (1) What it does: Renders the active cleaning plan (built dynamically from uploaded file profiles
- *     or loaded from the Demo only sample plan) with distinct status badges (Pending, Running,
- *     VERIFIED, FAILED, SKIPPED, ERROR).
- * (2) What changes in the app if you edit it: Changes how cleaning steps, expected claims,
- *     missing-column skip reasons, error messages, and execution buttons appear.
+ * (1) What it does: Renders the active cleaning plan with a Plan source label ("Plan source: Gemini",
+ *     "Plan source: Fallback (reason)", or "Plan source: Demo only"), a max-5-bullet plain-English
+ *     summary above the plan, and distinct status badges (Pending, Running, VERIFIED, FAILED,
+ *     SKIPPED, ERROR).
+ * (2) What changes in the app if you edit it: Changes how the plan source label, summary bullets,
+ *     cleaning steps, expected claims, and execution buttons appear.
  */
 
 import { Play, RotateCcw } from 'lucide-react';
@@ -15,8 +16,10 @@ export interface PlanListProps {
   steps: PlanStep[];
   statuses: Record<string, StepRunStatus>;
   verificationsByStepId: Record<string, StepVerification>;
+  planSourceLabel: string | null;
+  planSummaryBullets: string[];
   hasData: boolean;
-  isDemoMode: boolean;
+  isPlanning: boolean;
   isRunning: boolean;
   hasRun: boolean;
   onRunPlan: () => void;
@@ -91,17 +94,19 @@ export function StatusBadge({ status }: { status: StepRunStatus }) {
 
 /**
  * Component: PlanList
- * (1) What it does: Displays the ordered table of whitelisted cleaning steps, inline skip/error
- *     notes when applicable, and controls to run or reset the cleaning plan.
- * (2) What changes in the app if you edit it: Alters the plan table layout, status details,
- *     and plan execution controls.
+ * (1) What it does: Displays the plan source label, plain-English summary bullets, ordered table
+ *     of whitelisted cleaning steps, inline verification notes, and run/reset controls.
+ * (2) What changes in the app if you edit it: Alters the plan header, summary bullets,
+ *     table layout, and plan execution controls.
  */
 export function PlanList({
   steps,
   statuses,
   verificationsByStepId,
+  planSourceLabel,
+  planSummaryBullets,
   hasData,
-  isDemoMode,
+  isPlanning,
   isRunning,
   hasRun,
   onRunPlan,
@@ -111,14 +116,7 @@ export function PlanList({
     <section className="bg-white border border-slate-200 rounded-lg p-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-lg font-semibold text-slate-900">2. Cleaning Plan</h2>
-            {hasData && (
-              <span className="text-xs font-medium text-slate-600">
-                {isDemoMode ? '· Demo only (hardcoded 5-step plan)' : '· Built from uploaded file profile'}
-              </span>
-            )}
-          </div>
+          <h2 className="text-lg font-semibold text-slate-900">2. Cleaning Plan</h2>
           <p className="text-sm text-slate-600 mt-1">
             Whitelisted operations only. Each step declares an expected outcome from the profile and is verified after execution.
           </p>
@@ -129,7 +127,7 @@ export function PlanList({
             <button
               type="button"
               onClick={onReset}
-              disabled={isRunning}
+              disabled={isRunning || isPlanning}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
@@ -140,7 +138,7 @@ export function PlanList({
           <button
             type="button"
             onClick={onRunPlan}
-            disabled={!hasData || steps.length === 0 || isRunning}
+            disabled={!hasData || isPlanning || steps.length === 0 || isRunning}
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="w-4 h-4" />
@@ -149,9 +147,26 @@ export function PlanList({
         </div>
       </div>
 
+      {hasData && !isPlanning && planSourceLabel && (
+        <div className="mb-4 space-y-2.5">
+          <div className="text-xs font-mono text-slate-600">{planSourceLabel}</div>
+          {planSummaryBullets.length > 0 && (
+            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 bg-slate-50/70 border border-slate-200 rounded-md py-3 pr-4">
+              {planSummaryBullets.slice(0, 5).map((bullet, idx) => (
+                <li key={idx}>{bullet}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {!hasData ? (
         <div className="border border-dashed border-slate-200 rounded-md px-4 py-8 text-center text-sm text-slate-500">
           Upload a CSV file to build a cleaning plan, or load the sample dirty data demo.
+        </div>
+      ) : isPlanning ? (
+        <div className="border border-slate-200 rounded-md px-4 py-8 text-center text-sm text-slate-600">
+          Generating cleaning plan from file profile summary...
         </div>
       ) : steps.length === 0 ? (
         <div className="border border-emerald-200 bg-emerald-50/40 rounded-md px-4 py-6 text-sm text-emerald-900">

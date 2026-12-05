@@ -1,10 +1,10 @@
 /**
  * File: src/App.tsx
- * (1) What it does: Orchestrates the ProofClean application state, building dynamic plans via
- *     buildPlan for uploaded CSVs while preserving samplePlan for the "Demo only" sample dataset,
- *     executing steps with VERIFIED/FAILED/SKIPPED/ERROR tracking, and exporting cleaned CSVs.
- * (2) What changes in the app if you edit it: Alters the main page layout, plan selection
- *     routing (uploaded buildPlan vs demo samplePlan), step execution flow, and CSV download.
+ * (1) What it does: Orchestrates the ProofClean application state, requesting an AI-generated
+ *     cleaning plan from /api/plan (using only the profile summary) with validated fallback to
+ *     buildPlan for uploaded CSVs, while preserving samplePlan for the "Demo only" sample dataset.
+ * (2) What changes in the app if you edit it: Alters plan loading, source labeling,
+ *     step execution flow, and CSV download behavior.
  */
 
 import { useMemo, useRef, useState } from 'react';
@@ -17,7 +17,7 @@ import {
   getMissingRequiredColumns,
   PlanStep,
 } from './lib/operations';
-import { buildPlan } from './lib/planBuilder';
+import { requestAiPlanWithFallback, summarizePlan } from './lib/planBuilder';
 import { DataRow, parseCsvText, profileDataset, serializeToCsv } from './lib/profile';
 import { generateSampleDirtyDataset, SAMPLE_PLAN } from './lib/samplePlan';
 import {
@@ -59,8 +59,8 @@ function waitMs(ms: number): Promise<void> {
  * Component: App
  * (1) What it does: Root ProofClean component rendering the header and the three workflow
  *     sections (UploadPanel, PlanList, ProofReport).
- * (2) What changes in the app if you edit it: Changes the top-level layout, plan routing,
- *     or end-to-end execution flow of the cleaning and verification pipeline.
+ * (2) What changes in the app if you edit it: Changes the top-level layout, AI/fallback plan
+ *     routing, or end-to-end execution flow of the cleaning and verification pipeline.
  */
 export default function App() {
   const [datasetName, setDatasetName] = useState<string | null>(null);
@@ -68,6 +68,8 @@ export default function App() {
   const [columns, setColumns] = useState<string[]>([]);
   const [initialRows, setInitialRows] = useState<DataRow[]>([]);
   const [activePlan, setActivePlan] = useState<PlanStep[]>([]);
+  const [planSourceLabel, setPlanSourceLabel] = useState<string | null>(null);
+  const [isPlanning, setIsPlanning] = useState(false);
   const [cleanedRows, setCleanedRows] = useState<DataRow[] | null>(null);
   const [cleanedColumns, setCleanedColumns] = useState<string[]>([]);
   const [stepStatuses, setStepStatuses] = useState<Record<string, StepRunStatus>>({});
@@ -76,6 +78,7 @@ export default function App() {
   const [runError, setRunError] = useState<string | null>(null);
 
   const runTokenRef = useRef(0);
+  const planTokenRef = useRef(0);
 
   const initialProfile = useMemo(() => {
     if (initialRows.length === 0 && columns.length === 0) return null;
@@ -100,6 +103,8 @@ export default function App() {
     return map;
   }, [verifications]);
 
+  const planSummaryBullets = useMemo(() => summarizePlan(activePlan), [activePlan]);
+
   /**
    * Function: resetPlanResults
    * (1) What it does: Clears prior verification records, resets step statuses to Pending for
@@ -119,27 +124,46 @@ export default function App() {
 
   /**
    * Function: handleCsvTextLoaded
-   * (1) What it does: Parses uploaded CSV text, profiles it, and builds a tailored cleaning plan
-   *     with buildPlan(profile, columns) instead of using the hardcoded sample plan.
-   * (2) What changes in the app if you edit it: Alters how uploaded user CSV files generate
-   *     dynamic cleaning plans.
+   * (1) What it does: Parses uploaded CSV text, profiles it, and requests an AI cleaning plan
+   *     from /api/plan using only the profile summary, falling back to buildPlan if invalid or failed.
+   * (2) What changes in the app if you edit it: Alters how uploaded user CSV files request AI plans
+   *     and update PlanList state.
    */
-  function handleCsvTextLoaded(name: string, csvText: string) {
+  async function handleCsvTextLoaded(name: string, csvText: string) {
     const parsed = parseCsvText(csvText);
     if (parsed.columns.length === 0 || parsed.rows.length === 0) {
       setRunError('The CSV file did not contain valid headers and data rows.');
       return;
     }
 
-    const profile = profileDataset(parsed.rows, parsed.columns);
-    const dynamicPlan = buildPlan(profile, parsed.columns);
+    const currentPlanToken = planTokenRef.current + 1;
+    planTokenRef.current = currentPlanToken;
 
-    resetPlanResults(dynamicPlan);
+    const profile = profileDataset(parsed.rows, parsed.columns);
+
+    resetPlanResults([]);
     setDatasetName(name);
     setIsDemoMode(false);
     setColumns(parsed.columns);
     setInitialRows(parsed.rows);
-    setActivePlan(dynamicPlan);
+    setActivePlan([]);
+    setPlanSourceLabel(null);
+    setIsPlanning(true);
+
+    const planResult = await requestAiPlanWithFallback(profile, parsed.columns);
+
+    if (planTokenRef.current !== currentPlanToken) {
+      return;
+    }
+
+    setActivePlan(planResult.steps);
+    setStepStatuses(createPendingStatuses(planResult.steps));
+    setPlanSourceLabel(
+      planResult.source === 'gemini'
+        ? 'Plan source: Gemini'
+        : `Plan source: Fallback (${planResult.fallbackReason ?? 'Unavailable'})`
+    );
+    setIsPlanning(false);
   }
 
   /**
@@ -150,13 +174,16 @@ export default function App() {
    *     "Load sample dirty data (Demo only)".
    */
   function handleLoadSampleData() {
+    planTokenRef.current += 1;
     const sample = generateSampleDirtyDataset();
     resetPlanResults(SAMPLE_PLAN);
+    setIsPlanning(false);
     setDatasetName('sample_tensile_dirty.csv');
     setIsDemoMode(true);
     setColumns(sample.columns);
     setInitialRows(sample.rows);
     setActivePlan(SAMPLE_PLAN);
+    setPlanSourceLabel('Plan source: Demo only');
   }
 
   /**
@@ -177,7 +204,7 @@ export default function App() {
    *     handling, and how verification results accumulate in ProofReport.
    */
   async function handleRunPlan() {
-    if (initialRows.length === 0 || activePlan.length === 0 || isRunning) return;
+    if (initialRows.length === 0 || activePlan.length === 0 || isRunning || isPlanning) return;
 
     const currentRunToken = runTokenRef.current + 1;
     runTokenRef.current = currentRunToken;
@@ -294,15 +321,17 @@ export default function App() {
           checks={initialChecks}
           onCsvTextLoaded={handleCsvTextLoaded}
           onLoadSampleData={handleLoadSampleData}
-          disabled={isRunning}
+          disabled={isRunning || isPlanning}
         />
 
         <PlanList
           steps={activePlan}
           statuses={stepStatuses}
           verificationsByStepId={verificationsByStepId}
+          planSourceLabel={planSourceLabel}
+          planSummaryBullets={planSummaryBullets}
           hasData={initialRows.length > 0}
-          isDemoMode={isDemoMode}
+          isPlanning={isPlanning}
           isRunning={isRunning}
           hasRun={verifications.length > 0}
           onRunPlan={handleRunPlan}
@@ -312,7 +341,7 @@ export default function App() {
         <ProofReport
           verifications={verifications}
           finalChecks={finalChecks}
-          canDownload={cleanedRows !== null && !isRunning}
+          canDownload={cleanedRows !== null && !isRunning && !isPlanning}
           onDownloadCsv={handleDownloadCsv}
         />
       </main>
