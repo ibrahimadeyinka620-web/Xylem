@@ -1,20 +1,20 @@
 /**
  * File: src/components/PlanList.tsx
- * (1) What it does: Renders the active cleaning plan with a Plan source label ("Plan source: Gemini",
- *     "Plan source: Fallback (reason)", or "Plan source: Demo only"), a max-5-bullet plain-English
- *     summary above the plan, and distinct status badges (Pending, Running, VERIFIED, FAILED,
- *     SKIPPED, ERROR).
- * (2) What changes in the app if you edit it: Changes how the plan source label, summary bullets,
- *     cleaning steps, expected claims, and execution buttons appear.
+ * (1) What it does: Renders the active cleaning plan with approve/reject checkboxes per step,
+ *     Plan source label, max-5-bullet plain-English summary, status badges, and per-step
+ *     correction-loop attempt timelines.
+ * (2) What changes in the app if you edit it: Changes step approval checkboxes, plan source
+ *     label, summary bullets, attempt timelines, and Run/Reset buttons.
  */
 
 import { Play, RotateCcw } from 'lucide-react';
 import { PlanStep } from '../lib/operations';
-import { StepRunStatus, StepVerification } from '../lib/verify';
+import { formatAttemptTimeline, StepRunStatus, StepVerification } from '../lib/verify';
 
 export interface PlanListProps {
   steps: PlanStep[];
   statuses: Record<string, StepRunStatus>;
+  approvedStepIds: Record<string, boolean>;
   verificationsByStepId: Record<string, StepVerification>;
   planSourceLabel: string | null;
   planSummaryBullets: string[];
@@ -22,6 +22,7 @@ export interface PlanListProps {
   isPlanning: boolean;
   isRunning: boolean;
   hasRun: boolean;
+  onToggleApprove: (stepId: string) => void;
   onRunPlan: () => void;
   onReset: () => void;
 }
@@ -94,14 +95,15 @@ export function StatusBadge({ status }: { status: StepRunStatus }) {
 
 /**
  * Component: PlanList
- * (1) What it does: Displays the plan source label, plain-English summary bullets, ordered table
- *     of whitelisted cleaning steps, inline verification notes, and run/reset controls.
- * (2) What changes in the app if you edit it: Alters the plan header, summary bullets,
- *     table layout, and plan execution controls.
+ * (1) What it does: Displays the plan source label, plain-English summary bullets, approve/reject
+ *     checkboxes per step, ordered cleaning steps, attempt timelines, and Run/Reset controls.
+ * (2) What changes in the app if you edit it: Alters step approval interaction, summary display,
+ *     timeline rendering, and plan execution controls.
  */
 export function PlanList({
   steps,
   statuses,
+  approvedStepIds,
   verificationsByStepId,
   planSourceLabel,
   planSummaryBullets,
@@ -109,16 +111,19 @@ export function PlanList({
   isPlanning,
   isRunning,
   hasRun,
+  onToggleApprove,
   onRunPlan,
   onReset,
 }: PlanListProps) {
+  const approvedCount = steps.filter((s) => approvedStepIds[s.id] !== false).length;
+
   return (
     <section className="bg-white border border-slate-200 rounded-lg p-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">2. Cleaning Plan</h2>
           <p className="text-sm text-slate-600 mt-1">
-            Whitelisted operations only. Each step declares an expected outcome from the profile and is verified after execution.
+            Approve or reject steps below. Run executes only approved steps with automatic rollback and retry on mismatch.
           </p>
         </div>
 
@@ -138,11 +143,11 @@ export function PlanList({
           <button
             type="button"
             onClick={onRunPlan}
-            disabled={!hasData || isPlanning || steps.length === 0 || isRunning}
+            disabled={!hasData || isPlanning || steps.length === 0 || approvedCount === 0 || isRunning}
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="w-4 h-4" />
-            {isRunning ? 'Running plan...' : 'Run Cleaning Plan'}
+            {isRunning ? 'Running plan...' : `Run Cleaning Plan (${approvedCount})`}
           </button>
         </div>
       </div>
@@ -162,7 +167,7 @@ export function PlanList({
 
       {!hasData ? (
         <div className="border border-dashed border-slate-200 rounded-md px-4 py-8 text-center text-sm text-slate-500">
-          Upload a CSV file to build a cleaning plan, or load the sample dirty data demo.
+          Upload a CSV file to build a cleaning plan, or choose a demo simulation above.
         </div>
       ) : isPlanning ? (
         <div className="border border-slate-200 rounded-md px-4 py-8 text-center text-sm text-slate-600">
@@ -177,9 +182,10 @@ export function PlanList({
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <th className="py-2.5 px-3 w-20">Approve</th>
                 <th className="py-2.5 px-3 w-16">Step</th>
                 <th className="py-2.5 px-3">Operation &amp; Params</th>
-                <th className="py-2.5 px-3">Reason</th>
+                <th className="py-2.5 px-3">Reason &amp; Attempt Timeline</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Expected Claim</th>
                 <th className="py-2.5 px-3 w-36">Status</th>
               </tr>
@@ -187,9 +193,30 @@ export function PlanList({
             <tbody className="divide-y divide-slate-200">
               {steps.map((step, index) => {
                 const status = statuses[step.id] ?? 'Pending';
+                const isApproved = approvedStepIds[step.id] !== false;
                 const verification = verificationsByStepId[step.id];
+                const timeline =
+                  verification?.attempts && verification.attempts.length > 0
+                    ? formatAttemptTimeline(verification.attempts)
+                    : null;
+
                 return (
-                  <tr key={step.id} className="hover:bg-slate-50/70 transition-colors">
+                  <tr
+                    key={step.id}
+                    className={`transition-colors ${
+                      isApproved ? 'hover:bg-slate-50/70' : 'bg-slate-50/50 opacity-65'
+                    }`}
+                  >
+                    <td className="py-3 px-3 align-top">
+                      <input
+                        type="checkbox"
+                        checked={isApproved}
+                        disabled={isRunning || isPlanning}
+                        onChange={() => onToggleApprove(step.id)}
+                        aria-label={`Approve step ${index + 1} (${step.op})`}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                    </td>
                     <td className="py-3 px-3 font-mono tabular-nums text-slate-500 align-top">
                       {String(index + 1).padStart(2, '0')}
                     </td>
@@ -201,13 +228,31 @@ export function PlanList({
                     </td>
                     <td className="py-3 px-3 text-slate-700 align-top">
                       <div>{step.reason}</div>
-                      {verification?.outcome === 'FAILED' && verification.comparisons.length > 0 && (
-                        <div className="text-xs font-mono text-red-700 mt-1">
-                          {verification.comparisons
-                            .map((c) => `${c.label}: claimed ${c.claimed}, actual ${c.actual}`)
-                            .join(' · ')}
+                      {!isApproved && (
+                        <div className="text-xs font-mono text-slate-500 mt-1">
+                          Rejected — skipped by user approval
                         </div>
                       )}
+                      {timeline && (
+                        <div
+                          className={`text-xs font-mono mt-1.5 ${
+                            verification?.outcome === 'VERIFIED'
+                              ? 'text-emerald-800'
+                              : 'text-red-700'
+                          }`}
+                        >
+                          {timeline}
+                        </div>
+                      )}
+                      {verification?.outcome === 'FAILED' &&
+                        !timeline &&
+                        verification.comparisons.length > 0 && (
+                          <div className="text-xs font-mono text-red-700 mt-1">
+                            {verification.comparisons
+                              .map((c) => `${c.label}: claimed ${c.claimed}, actual ${c.actual}`)
+                              .join(' · ')}
+                          </div>
+                        )}
                       {verification?.outcome === 'SKIPPED' && verification.missingColumns && (
                         <div className="text-xs font-mono text-amber-800 mt-1">
                           Missing required column{verification.missingColumns.length === 1 ? '' : 's'}:{' '}

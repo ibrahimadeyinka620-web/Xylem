@@ -12,13 +12,14 @@ import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import planHandler from './api/plan.ts';
+import replanHandler from './api/replan.ts';
 
 /**
  * Function: startServer
- * (1) What it does: Initializes Express with JSON parsing, mounts POST /api/plan using the
- *     Vercel handler in api/plan.ts, attaches Vite or static dist files, and listens on port 3000.
+ * (1) What it does: Initializes Express with JSON parsing, mounts POST /api/plan and
+ *     POST /api/replan using the Vercel handlers, attaches Vite or static dist files, and listens on port 3000.
  * (2) What changes in the app if you edit it: Alters server startup, middleware ordering,
- *     or how /api/plan requests are forwarded during development and preview.
+ *     or how /api/* requests are forwarded during development and preview.
  */
 async function startServer(): Promise<void> {
   const app = express();
@@ -28,6 +29,10 @@ async function startServer(): Promise<void> {
 
   app.post('/api/plan', async (req, res) => {
     await planHandler(req, res);
+  });
+
+  app.post('/api/replan', async (req, res) => {
+    await replanHandler(req, res);
   });
 
   const distDir = path.resolve(process.cwd(), 'dist');

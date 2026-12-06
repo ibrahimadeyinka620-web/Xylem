@@ -1,9 +1,10 @@
 /**
  * File: src/lib/verify.ts
  * (1) What it does: Evaluates each cleaning step outcome across four terminal states (VERIFIED,
- *     FAILED, SKIPPED, ERROR), comparing claimed vs actual counts and recording before/after profiles.
- * (2) What changes in the app if you edit it: Changes verification logic, status values, and the
- *     audit details rendered in PlanList and ProofReport.
+ *     FAILED, SKIPPED, ERROR), tracks multi-attempt correction timelines, and defines AuditLog
+ *     structures for plan versions, attempts, and rollback events.
+ * (2) What changes in the app if you edit it: Changes verification logic, attempt timeline
+ *     formatting, and the structure of the downloadable JSON audit log.
  */
 
 import { OperationMeasuredResult, OperationName, PlanStep } from './operations';
@@ -20,17 +21,59 @@ export interface MetricComparison {
   matches: boolean;
 }
 
+export interface StepAttempt {
+  attemptNumber: number;
+  op: OperationName;
+  outcome: StepOutcomeStatus;
+  claimed: number | null;
+  actual: number | null;
+  rolledBack: boolean;
+  reason: string;
+  source: 'initial' | 'gemini-replan' | 'fallback-rule';
+}
+
 export interface StepVerification {
   stepId: string;
   op: OperationName;
   reason: string;
   outcome: StepOutcomeStatus;
   comparisons: MetricComparison[];
+  attempts?: StepAttempt[];
   missingColumns?: string[];
   errorMessage?: string;
   beforeProfile: DataProfile;
   afterProfile: DataProfile;
   summary: string;
+}
+
+export interface PlanVersionRecord {
+  version: number;
+  timestamp: string;
+  source: string;
+  trigger: string;
+  steps: PlanStep[];
+}
+
+export interface RollbackEventRecord {
+  timestamp: string;
+  stepId: string;
+  attemptNumber: number;
+  op: OperationName;
+  claimed: number | null;
+  actual: number | null;
+  reason: string;
+  restoredRowCount: number;
+  restoredColumnCount: number;
+}
+
+export interface AuditLog {
+  exportedAt: string;
+  datasetName: string | null;
+  planSource: string | null;
+  planVersions: PlanVersionRecord[];
+  attempts: Array<StepAttempt & { stepId: string; timestamp: string }>;
+  rollbackEvents: RollbackEventRecord[];
+  finalVerifications: StepVerification[];
 }
 
 /**
@@ -157,4 +200,27 @@ export function createErrorVerification(
     afterProfile: profileSnapshot,
     summary: `Error — ${errorMessage}`,
   };
+}
+
+/**
+ * Function: formatAttemptTimeline
+ * (1) What it does: Formats a list of StepAttempt objects into a single-line timeline string
+ *     such as "Attempt 1: FAILED (claimed 97, actual 79) -> rolled back -> Attempt 2: VERIFIED (claimed 97, actual 97)".
+ * (2) What changes in the app if you edit it: Changes how the correction loop attempt timeline
+ *     is rendered in PlanList and ProofReport.
+ */
+export function formatAttemptTimeline(attempts: StepAttempt[]): string {
+  if (attempts.length === 0) {
+    return '';
+  }
+  return attempts
+    .map((attempt) => {
+      const counts =
+        attempt.claimed !== null && attempt.actual !== null
+          ? ` (claimed ${attempt.claimed}, actual ${attempt.actual})`
+          : '';
+      const base = `Attempt ${attempt.attemptNumber}: ${attempt.outcome}${counts}`;
+      return attempt.rolledBack ? `${base} -> rolled back` : base;
+    })
+    .join(' -> ');
 }

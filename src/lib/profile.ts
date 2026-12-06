@@ -311,3 +311,31 @@ export function profileDataset(rows: DataRow[], providedColumns?: string[]): Dat
     columnTypes,
   };
 }
+
+/**
+ * Function: countNaiveDuplicatesIgnoringJunk
+ * (1) What it does: Counts duplicate rows across ALL rows (including blank rows) while ignoring
+ *     junk columns such as "Unnamed: 0", simulating a naive duplicate estimate before cleaning.
+ * (2) What changes in the app if you edit it: Alters the claimed rowsRemoved count generated
+ *     by "Demo: naive plan" for remove_duplicates.
+ */
+export function countNaiveDuplicatesIgnoringJunk(rows: DataRow[], columns: string[]): number {
+  const nonJunkColumns = columns.filter((col) => !isJunkColumnName(col));
+  if (nonJunkColumns.length === 0) {
+    return 0;
+  }
+
+  const seen = new Set<string>();
+  let duplicates = 0;
+
+  for (const row of rows) {
+    const key = JSON.stringify(nonJunkColumns.map((col) => row[col] ?? null));
+    if (seen.has(key)) {
+      duplicates += 1;
+    } else {
+      seen.add(key);
+    }
+  }
+
+  return duplicates;
+}

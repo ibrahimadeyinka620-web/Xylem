@@ -1,40 +1,44 @@
 /**
  * File: src/components/UploadPanel.tsx
- * (1) What it does: Renders the CSV upload dropzone, the "Demo only" sample-data button,
- *     and a structured summary of the active dataset's profile and applicable materials checks.
- * (2) What changes in the app if you edit it: Changes how users upload CSV files, how the
- *     demo button is labeled, and how profile metrics and domain checks are displayed.
+ * (1) What it does: Renders the CSV upload dropzone, the "Load sample dirty data (Demo only)"
+ *     button, the "Demo: naive plan" simulation button, and a structured summary of the
+ *     active dataset's profile and applicable materials checks.
+ * (2) What changes in the app if you edit it: Changes how users upload CSV files, trigger demo
+ *     or naive-loop simulations, and inspect initial profile/domain diagnostics.
  */
 
 import React, { useRef, useState } from 'react';
-import { Upload, Database } from 'lucide-react';
+import { Upload, Database, FlaskConical } from 'lucide-react';
 import { MaterialsCheckReport } from '../lib/checks';
 import { DataProfile } from '../lib/profile';
 
 export interface UploadPanelProps {
   datasetName: string | null;
-  isDemoMode: boolean;
+  demoTag: string | null;
   profile: DataProfile | null;
   checks: MaterialsCheckReport | null;
   onCsvTextLoaded: (name: string, csvText: string) => void;
   onLoadSampleData: () => void;
+  onLoadNaivePlanDemo: () => void;
   disabled?: boolean;
 }
 
 /**
  * Component: UploadPanel
- * (1) What it does: Displays controls for uploading any CSV file (which triggers dynamic plan
- *     generation) or loading the built-in tensile-test sample ("Demo only"), plus profile and check results.
- * (2) What changes in the app if you edit it: Modifies the dataset ingestion section and
- *     the diagnostic summary shown before running the cleaning plan.
+ * (1) What it does: Displays controls for uploading any CSV file, loading the built-in
+ *     tensile-test sample ("Demo only"), or launching the "Demo: naive plan" correction-loop
+ *     simulation, followed by profile metrics and domain check results.
+ * (2) What changes in the app if you edit it: Modifies the dataset ingestion section, demo
+ *     simulation buttons, and diagnostic summary shown before running the cleaning plan.
  */
 export function UploadPanel({
   datasetName,
-  isDemoMode,
+  demoTag,
   profile,
   checks,
   onCsvTextLoaded,
   onLoadSampleData,
+  onLoadNaivePlanDemo,
   disabled = false,
 }: UploadPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -130,11 +134,11 @@ export function UploadPanel({
 
   return (
     <section className="bg-white border border-slate-200 rounded-lg p-6">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">1. Load Experiment CSV</h2>
           <p className="text-sm text-slate-600 mt-1">
-            Upload any CSV file to auto-build a cleaning plan from its profile, or try the built-in demo.
+            Upload any CSV file to auto-build a cleaning plan from its profile, or run a demo simulation.
           </p>
         </div>
 
@@ -166,6 +170,17 @@ export function UploadPanel({
             <Database className="w-4 h-4" />
             Load sample dirty data (Demo only)
           </button>
+
+          <button
+            type="button"
+            onClick={onLoadNaivePlanDemo}
+            disabled={disabled}
+            title="Demo simulation: runs remove_duplicates first to trigger rollback and correction loop"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-amber-900 bg-amber-50 border border-amber-300 rounded-md hover:bg-amber-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FlaskConical className="w-4 h-4" />
+            Demo: naive plan
+          </button>
         </div>
       </div>
 
@@ -183,9 +198,9 @@ export function UploadPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
               Active dataset: <strong className="font-mono text-slate-900">{datasetName}</strong>
-              {isDemoMode && (
+              {demoTag && (
                 <span className="ml-2 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">
-                  Demo only
+                  {demoTag}
                 </span>
               )}
             </span>
@@ -196,7 +211,7 @@ export function UploadPanel({
             )}
           </div>
         ) : (
-          <span>Drop any CSV file here to profile it, or use &ldquo;Load sample dirty data (Demo only)&rdquo;.</span>
+          <span>Drop any CSV file here to profile it, or choose a demo simulation above.</span>
         )}
       </div>
 

@@ -147,3 +147,68 @@ export function generateSampleDirtyDataset(): {
     csvText,
   };
 }
+
+/**
+ * Function: generateNaiveDemoDataset
+ * (1) What it does: Generates a demo CSV dataset containing an "Unnamed: 0" junk index column,
+ *     80 blank rows (79 duplicate blanks), 18 duplicate data rows, and 4 scientific-notation text
+ *     numbers so the naive plan claims 97 rows removed while actual Attempt 1 removes 79.
+ * (2) What changes in the app if you edit it: Changes the fallback demo dataset loaded when
+ *     clicking "Demo: naive plan" before uploading a user CSV file.
+ */
+export function generateNaiveDemoDataset(): {
+  columns: string[];
+  rows: DataRow[];
+  csvText: string;
+} {
+  const columns = ['Unnamed: 0', 'sample_id', 'strain', 'stress_mpa', 'uts'];
+  const rows: DataRow[] = [];
+
+  // 42 unique data rows
+  for (let i = 0; i < 42; i += 1) {
+    rows.push({
+      'Unnamed: 0': i,
+      sample_id: `N-${String(i + 1).padStart(3, '0')}`,
+      strain: Number((0.015 + (i % 20) * 0.001).toFixed(4)),
+      stress_mpa: Number((410 + (i % 15) * 6).toFixed(1)),
+      uts: Number((520 + (i % 18) * 5).toFixed(1)),
+    });
+  }
+
+  // Convert 4 cells to scientific-notation text
+  rows[2].uts = '1.2e3';
+  rows[8].stress_mpa = '4.5e2';
+  rows[14].uts = '9.8e2';
+  rows[21].stress_mpa = '6.1e2';
+
+  // 18 duplicate data rows (same data values as rows 0..17, but unique Unnamed: 0 indices!)
+  for (let i = 0; i < 18; i += 1) {
+    const source = rows[i];
+    rows.push({
+      'Unnamed: 0': 42 + i,
+      sample_id: source.sample_id,
+      strain: source.strain,
+      stress_mpa: source.stress_mpa,
+      uts: source.uts,
+    });
+  }
+
+  // 80 blank rows (1st kept by remove_duplicates, 79 removed -> total naive duplicates = 79 + 18 = 97)
+  for (let i = 0; i < 80; i += 1) {
+    rows.push({
+      'Unnamed: 0': null,
+      sample_id: null,
+      strain: null,
+      stress_mpa: null,
+      uts: null,
+    });
+  }
+
+  const csvText = serializeToCsv(columns, rows);
+  const parsed = parseCsvText(csvText);
+  return {
+    columns: parsed.columns,
+    rows: parsed.rows,
+    csvText,
+  };
+}
