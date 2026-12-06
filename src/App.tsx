@@ -8,6 +8,8 @@
  */
 
 import { useMemo, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { LandingPage } from './components/LandingPage';
 import { PlanList } from './components/PlanList';
 import { ProofReport } from './components/ProofReport';
 import { UploadPanel } from './components/UploadPanel';
@@ -96,12 +98,13 @@ function waitMs(ms: number): Promise<void> {
 
 /**
  * Component: App
- * (1) What it does: Root ProofClean component rendering the header and the three workflow
- *     sections (UploadPanel, PlanList, ProofReport).
- * (2) What changes in the app if you edit it: Changes the top-level layout, plan routing,
- *     correction loop behavior, and audit log generation.
+ * (1) What it does: Root ProofClean component managing entry view switching ('landing' vs
+ *     'workspace') and orchestrating CSV profiling, AI/fallback planning, and the correction loop.
+ * (2) What changes in the app if you edit it: Changes initial landing routing, workspace header
+ *     navigation, plan execution, and audit log generation.
  */
 export default function App() {
+  const [viewMode, setViewMode] = useState<'landing' | 'workspace'>('landing');
   const [datasetName, setDatasetName] = useState<string | null>(null);
   const [demoTag, setDemoTag] = useState<string | null>(null);
   const [columns, setColumns] = useState<string[]>([]);
@@ -232,14 +235,15 @@ export default function App() {
   }
 
   /**
-   * Function: handleLoadNaivePlanDemo
+   * Function: loadNaivePlanDemo
    * (1) What it does: Builds the naive simulation plan (remove_duplicates FIRST, ignoring junk
-   *     columns) on the currently loaded CSV—or loads a built-in naive demo CSV if none is loaded—
-   *     so Attempt 1 triggers a claim mismatch, rollback, and correction loop.
+   *     columns) on the currently loaded CSV—or loads the built-in naive demo CSV when none is
+   *     loaded or forceDemoDataset is true—so Attempt 1 triggers a claim mismatch, rollback, and
+   *     correction loop.
    * (2) What changes in the app if you edit it: Changes how the "Demo: naive plan" simulation
    *     initializes data and steps.
    */
-  function handleLoadNaivePlanDemo() {
+  function loadNaivePlanDemo(forceDemoDataset: boolean) {
     planTokenRef.current += 1;
     setIsPlanning(false);
 
@@ -247,7 +251,7 @@ export default function App() {
     let targetColumns = columns;
     let targetRows = initialRows;
 
-    if (targetRows.length === 0 || targetColumns.length === 0) {
+    if (forceDemoDataset || targetRows.length === 0 || targetColumns.length === 0) {
       const naiveDemo = generateNaiveDemoDataset();
       targetName = 'naive_loop_demo.csv';
       targetColumns = naiveDemo.columns;
@@ -265,6 +269,17 @@ export default function App() {
     setActivePlan(naiveSteps);
     setApprovedStepIds(createDefaultApprovals(naiveSteps));
     setPlanSourceLabel('Plan source: Demo: naive plan (demo simulation)');
+  }
+
+  /**
+   * Function: handleLoadNaivePlanDemo
+   * (1) What it does: Click handler for the workspace "Demo: naive plan" button, running on the
+   *     active uploaded CSV or falling back to the built-in naive demo dataset.
+   * (2) What changes in the app if you edit it: Alters what clicking "Demo: naive plan" inside
+   *     the workspace does.
+   */
+  function handleLoadNaivePlanDemo() {
+    loadNaivePlanDemo(false);
   }
 
   /**
@@ -753,13 +768,83 @@ export default function App() {
     URL.revokeObjectURL(url);
   }
 
+  /**
+   * Function: handleOpenWorkspace
+   * (1) What it does: Switches the active view from the landing page to the interactive
+   *     ProofClean workspace and scrolls to the top of the page.
+   * (2) What changes in the app if you edit it: Alters navigation when clicking primary launch
+   *     CTAs on the landing page.
+   */
+  function handleOpenWorkspace() {
+    setViewMode('workspace');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  /**
+   * Function: handleStartSampleFromLanding
+   * (1) What it does: Loads the 60-row dirty tensile-test demo dataset and navigates directly
+   *     into the ProofClean workspace.
+   * (2) What changes in the app if you edit it: Changes what happens when clicking the sample
+   *     demo action from the landing page.
+   */
+  function handleStartSampleFromLanding() {
+    handleLoadSampleData();
+    setViewMode('workspace');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  /**
+   * Function: handleStartNaiveFromLanding
+   * (1) What it does: Loads the naive-plan self-healing loop simulation dataset and navigates
+   *     directly into the ProofClean workspace.
+   * (2) What changes in the app if you edit it: Changes what happens when clicking the naive
+   *     correction-loop demo CTA from the landing page.
+   */
+  function handleStartNaiveFromLanding() {
+    loadNaivePlanDemo(true);
+    setViewMode('workspace');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  /**
+   * Function: handleReturnToLanding
+   * (1) What it does: Returns the user from the ProofClean workspace back to the landing page
+   *     overview without discarding loaded workspace state.
+   * (2) What changes in the app if you edit it: Changes the behavior of the "Back to Overview"
+   *     button in the workspace header.
+   */
+  function handleReturnToLanding() {
+    setViewMode('landing');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  if (viewMode === 'landing') {
+    return (
+      <LandingPage
+        onOpenWorkspace={handleOpenWorkspace}
+        onStartSampleDemo={handleStartSampleFromLanding}
+        onStartNaiveLoopDemo={handleStartNaiveFromLanding}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between gap-8">
-          <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            ProofClean
-          </span>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={handleReturnToLanding}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Overview
+            </button>
+            <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+              ProofClean
+            </span>
+          </div>
           <span className="text-sm text-slate-500 hidden sm:inline">
             Verifiable experiment CSV cleaning
           </span>
